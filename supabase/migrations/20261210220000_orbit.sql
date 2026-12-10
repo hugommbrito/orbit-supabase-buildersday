@@ -42,7 +42,7 @@ create function public.orbit_submit(
   p_building text,
   p_contact text,
   p_share_contact boolean,
-  p_embedding extensions.vector
+  p_embedding text
 ) returns jsonb
 language plpgsql
 security definer
@@ -51,10 +51,15 @@ as $$
 declare
   builder_id uuid;
   builder_expiration timestamptz;
+  builder_embedding extensions.vector(1536) := p_embedding::extensions.vector(1536);
   matches jsonb;
 begin
+  if builder_embedding is null or extensions.vector_norm(builder_embedding) = 0 then
+    raise sqlstate '22023' using message = 'A nonzero project embedding is required.';
+  end if;
+
   insert into orbit_private.builders as builder (user_id, embedding, contact, share_contact)
-  values (p_user_id, p_embedding, p_contact, p_share_contact)
+  values (p_user_id, builder_embedding, p_contact, p_share_contact)
   on conflict (user_id) do update set
     embedding = excluded.embedding,
     contact = excluded.contact,
@@ -82,7 +87,7 @@ begin
   into matches
   from (
     select star.id, star.name, star.building,
-      builder.embedding operator(extensions.<=>) p_embedding as distance,
+      builder.embedding operator(extensions.<=>) builder_embedding as distance,
       case when builder.share_contact then builder.contact end as contact
     from public.stars as star
     join orbit_private.builders as builder on builder.star_id = star.id
@@ -97,9 +102,9 @@ begin
 end;
 $$;
 
-revoke all on function public.orbit_submit(uuid, text, text, text, boolean, extensions.vector)
+revoke all on function public.orbit_submit(uuid, text, text, text, boolean, text)
   from public, anon, authenticated, service_role;
-grant execute on function public.orbit_submit(uuid, text, text, text, boolean, extensions.vector)
+grant execute on function public.orbit_submit(uuid, text, text, text, boolean, text)
   to service_role;
 
 create function public.wall_snapshot() returns jsonb

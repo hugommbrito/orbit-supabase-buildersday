@@ -16,10 +16,20 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 const ACCENT = '#3ECF8E'
 const GREEN = '62, 207, 142'
 
+function starRadius(scale: number) {
+  return Math.min(7, Math.max(2.8, 3.2 * scale)) / scale
+}
+
 function paintCircle(context: CanvasRenderingContext2D, x: number, y: number, radius: number) {
   context.beginPath()
   context.arc(x, y, radius, 0, Math.PI * 2)
   context.fill()
+}
+
+function paintStarPointerArea(node: NodeObject<Star>, color: string, context: CanvasRenderingContext2D, scale: number) {
+  if (node.x === undefined || node.y === undefined) return
+  context.fillStyle = color
+  paintCircle(context, node.x, node.y, starRadius(scale) + 4 / scale)
 }
 
 function useReducedMotion() {
@@ -137,7 +147,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
     const highlighted = id === focusId || id === selectedId
     const progress = reducedMotion || enteredAt === undefined ? 1 : Math.min(1, (performance.now() - enteredAt) / STAR_PULSE_MS)
     const pulse = 1 - progress
-    const radius = Math.min(7, Math.max(2.8, 3.2 * scale)) / scale
+    const radius = starRadius(scale)
     const haloRadius = radius * (highlighted ? 5.5 : 3.7) + (pulse ? 16 * pulse / scale : 0)
     const tinted = highlighted || pulse > 0
     const color = tinted ? GREEN : '234, 245, 255'
@@ -197,6 +207,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
               linkTarget="targetId"
               nodeRelSize={6}
               nodeCanvasObject={drawStar}
+              nodePointerAreaPaint={paintStarPointerArea}
               nodeLabel=""
               onNodeClick={(node) => setSelectedId(node.id)}
               onBackgroundClick={() => setSelectedId(null)}

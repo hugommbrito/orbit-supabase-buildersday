@@ -94,6 +94,57 @@
   background: radial-gradient(ellipse at 47% 52%, rgba(45, 84, 93, 0.19), transparent 72%);
 }
 
+.orbit-wall__map::before,
+.orbit-wall__map::after {
+  position: absolute;
+  z-index: -1;
+  inset: -3rem;
+  content: '';
+  pointer-events: none;
+  animation: orbit-wall-drift var(--drift-duration) ease-in-out infinite alternate;
+}
+
+.orbit-wall__map::before {
+  --drift-duration: 130s;
+  --drift-x: 32px;
+  --drift-y: -20px;
+  background-image:
+    radial-gradient(circle at 9% 18%, #e4f2ff 0.5px, transparent 1px),
+    radial-gradient(circle at 29% 66%, #d6eaff 0.6px, transparent 1.2px),
+    radial-gradient(circle at 39% 28%, #b5ccdc 0.5px, transparent 1px),
+    radial-gradient(circle at 64% 88%, #ddeeff 0.5px, transparent 1.1px),
+    radial-gradient(circle at 78% 13%, #d0e8ff 0.6px, transparent 1.2px),
+    radial-gradient(circle at 91% 46%, #c5dceb 0.5px, transparent 1.1px);
+  background-size: 173px 157px;
+  opacity: 0.24;
+}
+
+.orbit-wall__map::after {
+  --drift-duration: 79s;
+  --drift-x: -27px;
+  --drift-y: 38px;
+  background-image:
+    radial-gradient(circle at 12% 69%, #b6d7f1 0.7px, transparent 1.5px),
+    radial-gradient(circle at 38% 19%, #e1f2ff 0.8px, transparent 1.6px),
+    radial-gradient(circle at 67% 48%, #c7e0f0 0.6px, transparent 1.4px),
+    radial-gradient(circle at 87% 89%, #a8c8e0 0.7px, transparent 1.5px);
+  background-size: 283px 257px;
+  opacity: 0.34;
+}
+
+@keyframes orbit-wall-drift {
+  to {
+    transform: translate3d(var(--drift-x), var(--drift-y), 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-wall__map::before,
+  .orbit-wall__map::after {
+    animation: none;
+  }
+}
+
 .orbit-wall__canvas {
   position: absolute;
   inset: 0;

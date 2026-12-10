@@ -1,0 +1,8 @@
+project_id = "orbit-supabase-buildersday"
+
+[auth]
+enable_anonymous_sign_ins = true
+
+[functions.orbit]
+# Auth validates the bearer token inside the handler, including on legacy gateways.
+verify_jwt = false

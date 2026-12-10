@@ -1,9 +1,10 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import { FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import './participant.css'
 
 const DESCRIPTION_LIMIT = 500
+const NAME_LIMIT = 30
 
 type OrbitMatch = {
   id: string
@@ -98,8 +99,15 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
     event.preventDefault()
     if (submitting) return
 
-    if (!name.trim() || !building.trim() || building.length > DESCRIPTION_LIMIT) {
-      setError('Enter your first name and a project description of up to 500 characters.')
+    const trimmedName = name.trim()
+    const trimmedBuilding = building.trim()
+    if (!trimmedName || [...trimmedName].length > NAME_LIMIT) {
+      setError('Enter a first name of up to 30 characters.')
+      nameInput.current?.focus()
+      return
+    }
+    if (!trimmedBuilding || [...trimmedBuilding].length > DESCRIPTION_LIMIT) {
+      setError('Enter a project description of up to 500 characters.')
       return
     }
 
@@ -123,8 +131,8 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}` },
         body: {
-          name: name.trim(),
-          building: building.trim(),
+          name: trimmedName,
+          building: trimmedBuilding,
           ...(trimmedContact ? { contact: trimmedContact } : {}),
           shareContact,
         },
@@ -136,8 +144,10 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
 
       setResult(data)
       setEditing(false)
-    } catch {
-      setError('We couldn’t save your project. Please try again.')
+    } catch (failure) {
+      setError(failure instanceof FunctionsHttpError && failure.context.status === 410
+        ? 'Your star has expired.'
+        : 'We couldn’t save your project. Please try again.')
     } finally {
       setSubmitting(false)
     }
@@ -174,18 +184,17 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
                     id={buildingId}
                     name="building"
                     rows={5}
-                    maxLength={DESCRIPTION_LIMIT}
                     required
                     aria-describedby={`${buildingId}-visibility ${buildingId}-count`}
                     value={building}
-                    onChange={(event) => setBuilding(event.target.value)}
+                    onChange={(event) => setBuilding([...event.target.value].slice(0, DESCRIPTION_LIMIT).join(''))}
                   />
                   <span className="orbit-participant__field-note">
                     <span id={`${buildingId}-visibility`}>
                       Your description will appear on the event map.
                     </span>
                     <span id={`${buildingId}-count`}>
-                      {building.length}/{DESCRIPTION_LIMIT}
+                      {[...building].length}/{DESCRIPTION_LIMIT}
                     </span>
                   </span>
                 </div>

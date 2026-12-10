@@ -46,6 +46,10 @@ export function useWallSnapshot(supabase: SupabaseClient) {
     const channel = supabase
       .channel(`orbit-wall-${nextChannelId++}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'stars' }, () => void refresh())
+      .on('system', {}, (message) => {
+        // The replication listener may become ready after the channel has joined.
+        if (message.extension === 'postgres_changes' && message.status === 'ok') void refresh()
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') void refresh()
       })

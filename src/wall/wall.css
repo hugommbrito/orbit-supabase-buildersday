@@ -304,6 +304,23 @@
   margin-top: 0.25rem;
 }
 
+.orbit-wall__zoom-star {
+  margin-top: 0.65rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--orbit-wall-accent);
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--orbit-wall-accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.orbit-wall__zoom-star:hover {
+  background: #3ecf8e1f;
+}
+
 .orbit-wall__join {
   display: grid;
   align-self: center;
@@ -333,6 +350,73 @@
   display: block;
   width: 100%;
   height: auto;
+}
+
+.orbit-wall__related {
+  justify-self: stretch;
+  min-width: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--orbit-wall-border);
+  text-align: left;
+}
+
+.orbit-wall__related h3 {
+  margin: 0 0 0.5rem;
+  color: var(--orbit-wall-text);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.orbit-wall__related ol {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orbit-wall__related button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.1rem 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  background: #16212b;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.orbit-wall__related button:hover {
+  border-color: var(--orbit-wall-accent);
+}
+
+.orbit-wall__related-name {
+  overflow: hidden;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orbit-wall__related-score {
+  color: var(--orbit-wall-accent);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.orbit-wall__related-building {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--orbit-wall-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 @media (max-width: 640px) {
@@ -365,5 +449,14 @@
     grid-column: 1;
     grid-row: 1 / 3;
     width: 6rem;
+  }
+
+  .orbit-wall__related {
+    grid-column: 1 / -1;
+    margin-top: 0.5rem;
+  }
+
+  .orbit-wall__related li:nth-child(n + 3) {
+    display: none;
   }
 }

@@ -5,7 +5,7 @@ import ForceGraph2D, { type ForceGraphMethods, type NodeObject } from 'react-for
 import { useSearchParams } from 'react-router-dom'
 import { GalaxyBackdrop } from './GalaxyBackdrop'
 import { useWallSnapshot } from './useWallSnapshot'
-import { EMPTY_GRAPH, LINK_FADE_MS, STAR_PULSE_MS, linkDistance, linkStrength, type Connection, type Star } from './wallGraph'
+import { EMPTY_GRAPH, LINK_FADE_MS, STAR_PULSE_MS, STAR_REPULSION, linkDistance, linkPull, linkStrength, type Connection, type Star } from './wallGraph'
 import './wall.css'
 
 type WallPageProps = {
@@ -190,7 +190,10 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
     const view = camera.current
     if (!view.initialized) {
       // Configure the layout before the first stars arrive; later data reuses it.
-      api.d3Force('link')?.distance((link: Connection) => linkDistance(link.similarity))
+      api.d3Force('link')
+        ?.distance((link: Connection) => linkDistance(link.similarity))
+        .strength((link: Connection) => linkPull(link.similarity))
+      api.d3Force('charge')?.strength(STAR_REPULSION)
       // The graph automatically changes its default zoom when the node count changes.
       api.zoom(0.9)
       view.initialized = true

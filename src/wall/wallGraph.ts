@@ -52,10 +52,18 @@ export function linkStrength(similarity: number) {
   return Math.max(0, Math.min(1, (similarity - MIN_LINK_SIMILARITY) / (FULL_LINK_SIMILARITY - MIN_LINK_SIMILARITY)))
 }
 
-// Strong pairs settle close together, so a constellation's tightest projects
-// form visible clusters inside it. The force layout's default is 30.
+// The most similar pairs settle about 3.5 times closer than the weakest links,
+// and the stronger star repulsion keeps unrelated constellations farther apart.
+// The force layout's defaults are a distance of 30 and a repulsion of -30.
+export const STAR_REPULSION = -50
+
 export function linkDistance(similarity: number) {
-  return 46 - 30 * linkStrength(similarity)
+  return 80 - 70 * linkStrength(similarity)
+}
+
+// Strong links hold their length; weak ones give way to the rest of the layout.
+export function linkPull(similarity: number) {
+  return 0.25 + 0.75 * linkStrength(similarity)
 }
 
 // A visual depth independent of project similarity and snapshot ordering.

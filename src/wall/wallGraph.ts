@@ -1,4 +1,5 @@
 import type { GraphData, NodeObject } from 'react-force-graph-2d'
+import { placeStars } from './layout'
 
 type Builder = {
   id: string
@@ -42,29 +43,6 @@ export type WallGraph = {
 export const EMPTY_GRAPH: GraphData<Star, Connection> = { nodes: [], links: [] }
 export const STAR_PULSE_MS = 1450
 export const LINK_FADE_MS = 850
-
-// wall_snapshot() only returns links at or above 0.48. Links scale from faint at
-// that floor to full strength for near-identical projects.
-const MIN_LINK_SIMILARITY = 0.48
-const FULL_LINK_SIMILARITY = 0.8
-
-export function linkStrength(similarity: number) {
-  return Math.max(0, Math.min(1, (similarity - MIN_LINK_SIMILARITY) / (FULL_LINK_SIMILARITY - MIN_LINK_SIMILARITY)))
-}
-
-// The most similar pairs settle about 3.5 times closer than the weakest links,
-// and the stronger star repulsion keeps unrelated constellations farther apart.
-// The force layout's defaults are a distance of 30 and a repulsion of -30.
-export const STAR_REPULSION = -50
-
-export function linkDistance(similarity: number) {
-  return 80 - 70 * linkStrength(similarity)
-}
-
-// Strong links hold their length; weak ones give way to the rest of the layout.
-export function linkPull(similarity: number) {
-  return 0.25 + 0.75 * linkStrength(similarity)
-}
 
 // A visual depth independent of project similarity and snapshot ordering.
 function starDepth(id: string) {
@@ -144,5 +122,6 @@ export function reconcileWall(snapshot: WallSnapshot, previous: WallGraph | null
     return { data: before, builders, constellations: previous?.constellations ?? 0, animateUntil }
   }
 
+  placeStars(nodes, links)
   return { data: { nodes, links }, builders, constellations: countConstellations(nodes, links), animateUntil }
 }

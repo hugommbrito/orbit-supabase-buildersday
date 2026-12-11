@@ -84,7 +84,8 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
   const graphData = cameraReady ? graph?.data ?? EMPTY_GRAPH : EMPTY_GRAPH
   const animateUntil = graph?.animateUntil ?? 0
   const animating = !reducedMotion && animateUntil > finishedAnimation
-  const selected = (selectedId && graph?.builders.get(selectedId)) || (focusId && graph?.builders.get(focusId))
+  const inspectedId = hoveredId || selectedId || focusId
+  const selected = inspectedId ? graph?.builders.get(inspectedId) : undefined
 
   useEffect(() => {
     const element = mapElement.current
@@ -228,7 +229,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
 
   function linkColor({ similarity, enteredAt, sourceId, targetId }: Connection) {
     const progress = reducedMotion || enteredAt === undefined ? 1 : Math.min(1, (performance.now() - enteredAt) / LINK_FADE_MS)
-    const active = hoveredId || selectedId || focusId
+    const active = inspectedId
     if (active === sourceId || active === targetId) return `rgba(${GREEN}, ${0.88 * progress})`
     const strength = active ? 0.18 : 0.26 + 0.34 * Math.max(0, Math.min(1, similarity))
     return `rgba(164, 199, 216, ${(strength * progress * (2 - progress)).toFixed(2)})`
@@ -325,7 +326,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
             </article>
           )}
           <p className="orbit-wall__help">
-            {offline && graph ? 'Reconnecting to the map…' : 'Drag to pan · Scroll or pinch to zoom'}
+            {offline && graph ? 'Reconnecting to the map…' : 'Drag to pan · Scroll or pinch to zoom · Select a star for details'}
           </p>
         </div>
       </section>

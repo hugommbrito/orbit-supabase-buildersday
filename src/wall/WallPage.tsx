@@ -30,7 +30,19 @@ function paintCircle(context: CanvasRenderingContext2D, x: number, y: number, ra
 function paintStarPointerArea(node: NodeObject<Star>, color: string, context: CanvasRenderingContext2D, scale: number) {
   if (node.x === undefined || node.y === undefined) return
   context.fillStyle = color
-  paintCircle(context, node.x, node.y, starRadius(scale, node.depth) + 4 / scale)
+  paintCircle(context, node.x, node.y, starRadius(scale, node.viewDepth ?? node.depth) + 4 / scale)
+}
+
+// The force layout supplies the initial plane. Project the same 3D coordinates
+// for drawing, picking, camera focus and fitting, including after live updates.
+function projectStar(node: NodeObject<Star>, degrees: number) {
+  if (!node.orbit) return
+  const angle = degrees * Math.PI / 180
+  const { x, y, z } = node.orbit
+  const distance = z * Math.cos(angle) - x * Math.sin(angle)
+  node.x = node.fx = x * Math.cos(angle) + z * Math.sin(angle)
+  node.y = node.fy = y - distance * 0.20
+  node.viewDepth = 0.5 + 0.5 * Math.tanh(distance / 100)
 }
 
 function useReducedMotion() {
@@ -53,6 +65,9 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
   const { graph, offline } = useWallSnapshot(supabase)
   const reducedMotion = useReducedMotion()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [rotation, setRotation] = useState(-18)
+  const hasLayout = useRef(false)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [cameraReady, setCameraReady] = useState(false)
   const [finishedAnimation, setFinishedAnimation] = useState(0)
@@ -97,11 +112,25 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
   }
 
   function pinLayout() {
-    // Warm up the layout before painting, then anchor each star for subsequent snapshots.
+    const angle = hasLayout.current ? rotation * Math.PI / 180 : 0
     for (const node of graphData.nodes) {
-      node.fx = node.x
-      node.fy = node.y
+      if (node.orbit || node.x === undefined || node.y === undefined) continue
+      const z = (node.depth - 0.5) * Math.max(60, Math.min(280, Math.sqrt(graphData.nodes.length) * 16))
+      // New stars enter at their simulated screen position even in a rotated view.
+      node.orbit = {
+        x: node.x * Math.cos(angle) - z * Math.sin(angle),
+        y: node.y + z * 0.2,
+        z: node.x * Math.sin(angle) + z * Math.cos(angle),
+      }
+      projectStar(node, rotation)
     }
+    if (graphData.nodes.length) hasLayout.current = true
+  }
+
+  function rotateTo(degrees: number) {
+    camera.current.interacted = true
+    for (const node of graphData.nodes) projectStar(node, degrees)
+    setRotation(degrees)
   }
 
   function updateCamera() {
@@ -155,10 +184,10 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
     const { x, y, enteredAt, id } = node
     if (x === undefined || y === undefined) return
 
-    const highlighted = id === focusId || id === selectedId
+    const highlighted = id === focusId || id === selectedId || id === hoveredId
     const progress = reducedMotion || enteredAt === undefined ? 1 : Math.min(1, (performance.now() - enteredAt) / STAR_PULSE_MS)
     const pulse = 1 - progress
-    const radius = starRadius(scale, node.depth)
+    const radius = starRadius(scale, node.viewDepth ?? node.depth)
     const haloRadius = radius * (highlighted ? 5.5 : 3.7) + (pulse ? 16 * pulse / scale : 0)
     const tinted = highlighted || pulse > 0
     const color = tinted ? GREEN : '234, 245, 255'
@@ -197,9 +226,11 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
     paintCircle(context, x, y, radius)
   }
 
-  function linkColor({ similarity, enteredAt }: Connection) {
+  function linkColor({ similarity, enteredAt, sourceId, targetId }: Connection) {
     const progress = reducedMotion || enteredAt === undefined ? 1 : Math.min(1, (performance.now() - enteredAt) / LINK_FADE_MS)
-    const strength = 0.26 + 0.34 * Math.max(0, Math.min(1, similarity))
+    const active = hoveredId || selectedId || focusId
+    if (active === sourceId || active === targetId) return `rgba(${GREEN}, ${0.88 * progress})`
+    const strength = active ? 0.18 : 0.26 + 0.34 * Math.max(0, Math.min(1, similarity))
     return `rgba(164, 199, 216, ${(strength * progress * (2 - progress)).toFixed(2)})`
   }
 
@@ -238,6 +269,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
               nodeCanvasObject={drawStar}
               nodePointerAreaPaint={paintStarPointerArea}
               nodeLabel=""
+              onNodeHover={(node) => setHoveredId(node?.id ?? null)}
               onNodeClick={(node) => setSelectedId(node.id)}
               onBackgroundClick={() => setSelectedId(null)}
               showPointerCursor={(object) => !!object}
@@ -258,17 +290,26 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
           )}
         </div>
 
-        <button
-          className="orbit-wall__fit"
-          type="button"
-          disabled={!graphData.nodes.length}
-          onClick={() => {
-            markInteraction()
-            fitMap(reducedMotion ? 0 : 420)
-          }}
-        >
-          Fit map
-        </button>
+        <div className="orbit-wall__controls">
+          <label className="orbit-wall__rotate">
+            <span>Rotate galaxy</span>
+            <input type="range" min="-180" max="180" step="1" value={rotation}
+              aria-valuetext={rotation + ' degrees'}
+              onChange={(event) => rotateTo(event.currentTarget.valueAsNumber)} />
+            <output>{rotation}°</output>
+          </label>
+          <button
+            className="orbit-wall__fit"
+            type="button"
+            disabled={!graphData.nodes.length}
+            onClick={() => {
+              rotateTo(0)
+              fitMap(reducedMotion ? 0 : 420)
+            }}
+          >
+            Fit map
+          </button>
+        </div>
 
         {!graph?.builders.size && (
           <p className="orbit-wall__empty" role="status">
@@ -291,7 +332,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
 
       <aside className="orbit-wall__join">
         <h2>Join Orbit</h2>
-        <a className="orbit-wall__qr" href={joinUrl} aria-label="Open the Orbit form">
+        <a className="orbit-wall__qr" href={joinUrl} aria-label="Open Orbit">
           <QRCodeSVG value={joinUrl} size={256} marginSize={4} aria-hidden="true" />
         </a>
         <p>Scan to add your project</p>

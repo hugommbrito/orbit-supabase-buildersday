@@ -182,10 +182,41 @@
   cursor: grabbing;
 }
 
-.orbit-wall__fit {
+.orbit-wall__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   position: absolute;
   top: 0.875rem;
   right: 0.875rem;
+}
+
+.orbit-wall__rotate {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.75rem;
+  min-height: 2.5rem;
+  color: #dce7ee;
+  background: #121b24ee;
+  border: 1px solid var(--orbit-wall-border);
+  border-radius: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.orbit-wall__rotate input {
+  width: clamp(3.5rem, 8vw, 8rem);
+  accent-color: var(--orbit-wall-accent);
+  cursor: pointer;
+}
+
+.orbit-wall__rotate output {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--orbit-wall-muted);
+}
+
+.orbit-wall__fit {
   min-height: 2.5rem;
   padding: 0.4rem 0.85rem;
   border: 1px solid var(--orbit-wall-border);

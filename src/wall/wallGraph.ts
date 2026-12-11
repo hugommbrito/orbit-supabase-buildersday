@@ -20,6 +20,8 @@ export type WallSnapshot = {
 export type Star = {
   id: string
   depth: number
+  orbit?: { x: number; y: number; z: number }
+  viewDepth?: number
   enteredAt?: number
 }
 

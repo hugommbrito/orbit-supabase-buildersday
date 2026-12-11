@@ -19,8 +19,24 @@ type OrbitResponse = {
   matches: OrbitMatch[]
 }
 
+type ProjectDraft = {
+  description: string
+  sourceUrl: string
+}
+
 type ParticipantPageProps = {
   supabase: SupabaseClient
+}
+
+async function getAccessToken(supabase: SupabaseClient) {
+  const { data: current, error: sessionError } = await supabase.auth.getSession()
+  if (sessionError) throw sessionError
+  if (current.session) return current.session.access_token
+
+  const { data, error } = await supabase.auth.signInAnonymously()
+  if (error) throw error
+  if (!data.session) throw new Error('Missing Orbit session')
+  return data.session.access_token
 }
 
 function MatchCard({ match }: { match: OrbitMatch }) {
@@ -80,6 +96,10 @@ function MatchCard({ match }: { match: OrbitMatch }) {
 export function ParticipantPage({ supabase }: ParticipantPageProps) {
   const [name, setName] = useState('')
   const [building, setBuilding] = useState('')
+  const [projectUrl, setProjectUrl] = useState('')
+  const [drafting, setDrafting] = useState(false)
+  const [draftError, setDraftError] = useState('')
+  const [draft, setDraft] = useState<(ProjectDraft & { needsReview: boolean }) | null>(null)
   const [contact, setContact] = useState('')
   const [shareContact, setShareContact] = useState(false)
   const [result, setResult] = useState<OrbitResponse | null>(null)
@@ -87,6 +107,7 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const buildingId = useId()
+  const projectUrlId = useId()
   const nameInput = useRef<HTMLInputElement>(null)
   const confirmation = useRef<HTMLHeadingElement>(null)
 
@@ -95,9 +116,42 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
     if (result && !editing) confirmation.current?.focus()
   }, [result, editing])
 
+  async function draftFromLink() {
+    const url = projectUrl.trim()
+    if (drafting || submitting || !url) return
+
+    setDraft(null)
+    setDraftError('')
+    setDrafting(true)
+
+    try {
+      const token = await getAccessToken(supabase)
+      const { data, error: importError } = await supabase.functions.invoke<ProjectDraft>('orbit', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: { action: 'draft_from_link', url },
+      })
+      if (importError) throw importError
+      if (!data?.description || !data.sourceUrl) throw new Error('Missing project draft')
+
+      const needsReview = Boolean(building.trim())
+      setDraft({ ...data, needsReview })
+      if (!needsReview) setBuilding(data.description)
+    } catch (failure) {
+      const response = failure instanceof FunctionsHttpError
+        ? await failure.context.json().catch(() => null) as { error?: unknown } | null
+        : null
+      setDraftError(typeof response?.error === 'string'
+        ? response.error
+        : 'We couldn’t draft from this link. You can try again or write your description.')
+    } finally {
+      setDrafting(false)
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting) return
+    if (submitting || drafting) return
 
     const trimmedName = name.trim()
     const trimmedBuilding = building.trim()
@@ -115,21 +169,11 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
     setSubmitting(true)
 
     try {
-      const { data: current, error: sessionError } = await supabase.auth.getSession()
-      if (sessionError) throw sessionError
-
-      let session = current.session
-      if (!session) {
-        const { data, error: signInError } = await supabase.auth.signInAnonymously()
-        if (signInError) throw signInError
-        session = data.session
-      }
-      if (!session) throw new Error('Missing Orbit session')
-
+      const token = await getAccessToken(supabase)
       const trimmedContact = contact.trim()
       const { data, error: orbitError } = await supabase.functions.invoke<OrbitResponse>('orbit', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        headers: { Authorization: `Bearer ${token}` },
         body: {
           name: trimmedName,
           building: trimmedBuilding,
@@ -178,6 +222,62 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
                   />
                 </label>
 
+                <div className="orbit-participant__import" aria-busy={drafting}>
+                  <label className="orbit-participant__field" htmlFor={projectUrlId}>
+                    <span>GitHub or app link <small>(optional)</small></span>
+                    <input
+                      id={projectUrlId}
+                      type="text"
+                      inputMode="url"
+                      autoComplete="url"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder="https://github.com/you/project"
+                      maxLength={2048}
+                      value={projectUrl}
+                      disabled={drafting}
+                      onChange={(event) => {
+                        setProjectUrl(event.target.value)
+                        setDraftError('')
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                          event.preventDefault()
+                          void draftFromLink()
+                        }
+                      }}
+                    />
+                  </label>
+                  <button
+                    className="orbit-participant__action orbit-participant__action--secondary"
+                    type="button"
+                    disabled={drafting || !projectUrl.trim()}
+                    onClick={() => void draftFromLink()}
+                  >
+                    {drafting ? 'Reading project link…' : 'Draft with AI'}
+                  </button>
+                  {draftError && <p className="orbit-participant__error" role="alert">{draftError}</p>}
+                  {draft && (
+                    <div className="orbit-participant__draft">
+                      {draft.needsReview && (
+                        <>
+                          <p>{draft.description}</p>
+                          <button className="orbit-participant__toggle" type="button" onClick={() => {
+                            setBuilding(draft.description)
+                            setDraft({ ...draft, needsReview: false })
+                          }}>
+                            Use this draft
+                          </button>
+                        </>
+                      )}
+                      <p role="status">
+                        {draft.needsReview ? 'Draft ready to review.' : 'Draft added. Review it before publishing.'}{' '}
+                        <a href={draft.sourceUrl} target="_blank" rel="noreferrer">View source</a>
+                      </p>
+                    </div>
+                  )}
+                </div>
+
                 <div className="orbit-participant__field">
                   <label htmlFor={buildingId}>Project description</label>
                   <textarea
@@ -185,6 +285,7 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
                     name="building"
                     rows={5}
                     required
+                    readOnly={drafting}
                     aria-describedby={`${buildingId}-visibility ${buildingId}-count`}
                     value={building}
                     onChange={(event) => setBuilding([...event.target.value].slice(0, DESCRIPTION_LIMIT).join(''))}
@@ -219,7 +320,7 @@ export function ParticipantPage({ supabase }: ParticipantPageProps) {
                   <span>Share my contact with my matches</span>
                 </label>
 
-                <button className="orbit-participant__action" type="submit">
+                <button className="orbit-participant__action" type="submit" disabled={drafting}>
                   {result ? 'Save changes' : 'Join Orbit'}
                 </button>
               </fieldset>

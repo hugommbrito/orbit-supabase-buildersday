@@ -1,0 +1,12 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, system-ui, sans-serif;
+  color: #e6edf3;
+  background: #0b0f14;
+}
+body { margin: 0; }
+.orbit-unavailable {
+  max-width: 32rem;
+  margin: 15vh auto 0;
+  padding: 1.5rem;
+}

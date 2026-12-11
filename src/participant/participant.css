@@ -110,6 +110,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+.orbit-participant__import {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--orbit-border);
+  border-radius: 0.75rem;
+}
+
+.orbit-participant__import > button {
+  min-height: 2.75rem;
+}
+
+.orbit-participant__draft {
+  color: var(--orbit-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.orbit-participant__draft a {
+  color: var(--orbit-accent);
+}
+
 .orbit-participant__consent {
   display: flex;
   align-items: center;

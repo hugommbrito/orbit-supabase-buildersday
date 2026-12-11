@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useRef, useState } from 'react'
 import ForceGraph2D, { type ForceGraphMethods, type NodeObject } from 'react-force-graph-2d'
 import { useSearchParams } from 'react-router-dom'
+import { GalaxyBackdrop } from './GalaxyBackdrop'
 import { useWallSnapshot } from './useWallSnapshot'
 import { EMPTY_GRAPH, LINK_FADE_MS, STAR_PULSE_MS, type Connection, type Star } from './wallGraph'
 import './wall.css'
@@ -16,8 +17,8 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 const ACCENT = '#3ECF8E'
 const GREEN = '62, 207, 142'
 
-function starRadius(scale: number) {
-  return Math.min(7, Math.max(2.8, 3.2 * scale)) / scale
+function starRadius(scale: number, depth: number) {
+  return Math.min(7, Math.max(3, 3.2 * scale)) * (0.77 + depth * 0.5) / scale
 }
 
 function paintCircle(context: CanvasRenderingContext2D, x: number, y: number, radius: number) {
@@ -29,7 +30,7 @@ function paintCircle(context: CanvasRenderingContext2D, x: number, y: number, ra
 function paintStarPointerArea(node: NodeObject<Star>, color: string, context: CanvasRenderingContext2D, scale: number) {
   if (node.x === undefined || node.y === undefined) return
   context.fillStyle = color
-  paintCircle(context, node.x, node.y, starRadius(scale) + 4 / scale)
+  paintCircle(context, node.x, node.y, starRadius(scale, node.depth) + 4 / scale)
 }
 
 function useReducedMotion() {
@@ -140,6 +141,16 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
     camera.current.interacted = true
   }
 
+  function moveBackdrop({ x, y, k }: { x: number; y: number; k: number }) {
+    const sky = mapElement.current?.parentElement
+    if (!sky || reducedMotion) return
+    const shiftX = -24 * Math.tanh(x * k / 300)
+    const shiftY = -18 * Math.tanh(y * k / 300)
+    sky.style.setProperty('--sky-x', shiftX + 'px')
+    sky.style.setProperty('--sky-y', shiftY + 'px')
+    sky.style.setProperty('--sky-scale', String(1.08 + 0.045 * Math.log2(1 + k)))
+  }
+
   function drawStar(node: NodeObject<Star>, context: CanvasRenderingContext2D, scale: number) {
     const { x, y, enteredAt, id } = node
     if (x === undefined || y === undefined) return
@@ -147,12 +158,13 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
     const highlighted = id === focusId || id === selectedId
     const progress = reducedMotion || enteredAt === undefined ? 1 : Math.min(1, (performance.now() - enteredAt) / STAR_PULSE_MS)
     const pulse = 1 - progress
-    const radius = starRadius(scale)
+    const radius = starRadius(scale, node.depth)
     const haloRadius = radius * (highlighted ? 5.5 : 3.7) + (pulse ? 16 * pulse / scale : 0)
     const tinted = highlighted || pulse > 0
     const color = tinted ? GREEN : '234, 245, 255'
     const glow = context.createRadialGradient(x, y, 0, x, y, haloRadius)
     glow.addColorStop(0, `rgba(${color}, ${tinted ? 0.54 : 0.32})`)
+    glow.addColorStop(0.33, `rgba(${color}, ${tinted ? 0.2 : 0.07 + 0.05 * node.depth})`)
     glow.addColorStop(1, `rgba(${color}, 0)`)
     context.fillStyle = glow
     paintCircle(context, x, y, haloRadius)
@@ -165,7 +177,23 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
       context.stroke()
     }
 
+    if (highlighted) {
+      context.beginPath()
+      context.ellipse(x, y, radius * 2.8, radius * 1.25, -0.48, 0, 2 * Math.PI)
+      context.lineWidth = 1 / scale
+      context.strokeStyle = '#3ecf8e9c'
+      context.stroke()
+    }
+
     context.fillStyle = highlighted ? ACCENT : '#FFFFFF'
+    paintCircle(context, x, y, radius)
+    const lightX = x - radius * 0.32
+    const lightY = y - radius * 0.38
+    const surface = context.createRadialGradient(lightX, lightY, 0, x, y, radius)
+    surface.addColorStop(0, '#ffffff')
+    surface.addColorStop(0.55, highlighted ? '#3ecf8e33' : '#dceaff55')
+    surface.addColorStop(1, highlighted ? '#248866' : '#879db8')
+    context.fillStyle = surface
     paintCircle(context, x, y, radius)
   }
 
@@ -195,6 +223,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
       </header>
 
       <section className="orbit-wall__map" aria-label="Builder map">
+        <GalaxyBackdrop width={size.width} height={size.height} />
         <div className="orbit-wall__canvas" ref={mapElement} onPointerDownCapture={markInteraction} onWheelCapture={markInteraction}>
           {size.width > 0 && size.height > 0 && (
             <ForceGraph2D<Star, Connection>
@@ -222,6 +251,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
               warmupTicks={80}
               cooldownTicks={0}
               onEngineStop={pinLayout}
+              onZoom={moveBackdrop}
               onRenderFramePost={updateCamera}
               autoPauseRedraw={cameraReady && !animating}
             />

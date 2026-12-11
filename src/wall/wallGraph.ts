@@ -19,6 +19,7 @@ export type WallSnapshot = {
 
 export type Star = {
   id: string
+  depth: number
   enteredAt?: number
 }
 
@@ -39,6 +40,13 @@ export type WallGraph = {
 export const EMPTY_GRAPH: GraphData<Star, Connection> = { nodes: [], links: [] }
 export const STAR_PULSE_MS = 1450
 export const LINK_FADE_MS = 850
+
+// A visual depth independent of project similarity and snapshot ordering.
+function starDepth(id: string) {
+  let hash = 2166136261
+  for (const character of id) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
+  return (hash >>> 0) / 0xffffffff
+}
 
 function connectionKey(source: string, target: string) {
   return source < target ? `${source}:${target}` : `${target}:${source}`
@@ -88,7 +96,7 @@ export function reconcileWall(snapshot: WallSnapshot, previous: WallGraph | null
       graphChanged = true
       if (enteredAt !== undefined) animateUntil = now + STAR_PULSE_MS
     }
-    nodes.push(existing ?? { id, enteredAt })
+    nodes.push(existing ?? { id, depth: starDepth(id), enteredAt })
   }
 
   for (const { source, target, similarity } of snapshot.links) {

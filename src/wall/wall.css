@@ -91,7 +91,19 @@
   min-height: 0;
   border: 1px solid var(--orbit-wall-border);
   border-radius: 1rem;
-  background: radial-gradient(ellipse at 47% 52%, rgba(45, 84, 93, 0.19), transparent 72%);
+  background:
+    radial-gradient(ellipse at 37% 63%, #20394859, transparent 52%),
+    radial-gradient(ellipse at 72% 33%, #302d5b38, transparent 48%),
+    #0b0f14;
+}
+
+.orbit-wall__galaxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform: translate(var(--sky-x, 0px), var(--sky-y, 0px)) scale(var(--sky-scale, 1.08));
 }
 
 .orbit-wall__map::before,
@@ -120,6 +132,7 @@
 }
 
 .orbit-wall__map::after {
+  translate: calc(var(--sky-x, 0px) * 1.55) calc(var(--sky-y, 0px) * 1.55);
   --drift-duration: 79s;
   --drift-x: -27px;
   --drift-y: 38px;
@@ -142,6 +155,11 @@
   .orbit-wall__map::before,
   .orbit-wall__map::after {
     animation: none;
+    translate: none;
+  }
+
+  .orbit-wall__galaxy {
+    transform: none;
   }
 }
 

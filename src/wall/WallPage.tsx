@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { QRCodeSVG } from 'qrcode.react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import ForceGraph2D, { type ForceGraphMethods, type NodeObject } from 'react-force-graph-2d'
 import { useSearchParams } from 'react-router-dom'
 import { GalaxyBackdrop } from './GalaxyBackdrop'
 import { useWallSnapshot } from './useWallSnapshot'
-import { EMPTY_GRAPH, LINK_FADE_MS, STAR_PULSE_MS, type Connection, type Star } from './wallGraph'
+import { EMPTY_GRAPH, LINK_FADE_MS, STAR_PULSE_MS, linkDistance, linkStrength, type Connection, type Star } from './wallGraph'
 import './wall.css'
 
 type WallPageProps = {
@@ -16,6 +16,19 @@ type WallPageProps = {
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 const ACCENT = '#3ECF8E'
 const GREEN = '62, 207, 142'
+const MIN_ZOOM = 0.1
+const MAX_ZOOM = 4
+// The zoom slider works in log2 steps on a 0.01 grid, so 100% is reachable.
+const ZOOM_RANGE = { min: Math.round(Math.log2(MIN_ZOOM) * 100) / 100, max: Math.log2(MAX_ZOOM) }
+const DEFAULT_VIEW: View = { yaw: -18, tilt: 12 }
+const DEGREES_PER_PIXEL = 0.4
+
+// Degrees around the vertical axis (yaw) and the horizontal axis (tilt).
+type View = { yaw: number; tilt: number }
+
+function wrapDegrees(degrees: number) {
+  return ((degrees + 180) % 360 + 360) % 360 - 180
+}
 
 function starRadius(scale: number, depth: number) {
   return Math.min(7, Math.max(3, 3.2 * scale)) * (0.77 + depth * 0.5) / scale
@@ -34,15 +47,17 @@ function paintStarPointerArea(node: NodeObject<Star>, color: string, context: Ca
 }
 
 // The force layout supplies the initial plane. Project the same 3D coordinates
-// for drawing, picking, camera focus and fitting, including after live updates.
-function projectStar(node: NodeObject<Star>, degrees: number) {
+// for drawing, picking, camera focus and fitting, including after live updates:
+// spin around the vertical axis, then tilt around the horizontal one.
+function projectStar(node: NodeObject<Star>, { yaw, tilt }: View) {
   if (!node.orbit) return
-  const angle = degrees * Math.PI / 180
+  const spin = yaw * Math.PI / 180
+  const pitch = tilt * Math.PI / 180
   const { x, y, z } = node.orbit
-  const distance = z * Math.cos(angle) - x * Math.sin(angle)
-  node.x = node.fx = x * Math.cos(angle) + z * Math.sin(angle)
-  node.y = node.fy = y - distance * 0.20
-  node.viewDepth = 0.5 + 0.5 * Math.tanh(distance / 100)
+  const distance = z * Math.cos(spin) - x * Math.sin(spin)
+  node.x = node.fx = x * Math.cos(spin) + z * Math.sin(spin)
+  node.y = node.fy = y * Math.cos(pitch) - distance * Math.sin(pitch)
+  node.viewDepth = 0.5 + 0.5 * Math.tanh((distance * Math.cos(pitch) + y * Math.sin(pitch)) / 100)
 }
 
 function useReducedMotion() {
@@ -65,7 +80,9 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
   const { graph, offline } = useWallSnapshot(supabase)
   const reducedMotion = useReducedMotion()
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [rotation, setRotation] = useState(-18)
+  const [view, setView] = useState(DEFAULT_VIEW)
+  const [zoom, setZoom] = useState(1)
+  const rotateDrag = useRef<{ pointerId: number; x: number; y: number; from: View } | null>(null)
   const hasLayout = useRef(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -113,25 +130,57 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
   }
 
   function pinLayout() {
-    const angle = hasLayout.current ? rotation * Math.PI / 180 : 0
+    const spin = hasLayout.current ? view.yaw * Math.PI / 180 : 0
+    const pitch = view.tilt * Math.PI / 180
     for (const node of graphData.nodes) {
       if (node.orbit || node.x === undefined || node.y === undefined) continue
-      const z = (node.depth - 0.5) * Math.max(60, Math.min(280, Math.sqrt(graphData.nodes.length) * 16))
-      // New stars enter at their simulated screen position even in a rotated view.
+      const depth = (node.depth - 0.5) * Math.max(60, Math.min(280, Math.sqrt(graphData.nodes.length) * 16))
+      // Undo the tilt, then the spin, so new stars enter at their simulated
+      // screen position even in a rotated view.
+      const distance = depth * Math.cos(pitch) - node.y * Math.sin(pitch)
       node.orbit = {
-        x: node.x * Math.cos(angle) - z * Math.sin(angle),
-        y: node.y + z * 0.2,
-        z: node.x * Math.sin(angle) + z * Math.cos(angle),
+        x: node.x * Math.cos(spin) - distance * Math.sin(spin),
+        y: node.y * Math.cos(pitch) + depth * Math.sin(pitch),
+        z: node.x * Math.sin(spin) + distance * Math.cos(spin),
       }
-      projectStar(node, rotation)
+      projectStar(node, view)
     }
     if (graphData.nodes.length) hasLayout.current = true
   }
 
-  function rotateTo(degrees: number) {
+  function rotateTo(next: View) {
     camera.current.interacted = true
-    for (const node of graphData.nodes) projectStar(node, degrees)
-    setRotation(degrees)
+    for (const node of graphData.nodes) projectStar(node, next)
+    setView(next)
+  }
+
+  function zoomTo(scale: number) {
+    camera.current.interacted = true
+    forceGraph.current?.zoom(scale)
+  }
+
+  // Shift-drag rotates instead of panning (see enablePanInteraction).
+  function startRotateDrag(event: PointerEvent<HTMLDivElement>) {
+    markInteraction()
+    if (!event.shiftKey || event.button !== 0) return
+    ;(event.target as Element).setPointerCapture(event.pointerId)
+    event.currentTarget.dataset.rotating = ''
+    rotateDrag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, from: view }
+  }
+
+  function rotateWithPointer(event: PointerEvent<HTMLDivElement>) {
+    const drag = rotateDrag.current
+    if (drag?.pointerId !== event.pointerId) return
+    rotateTo({
+      yaw: Math.round(wrapDegrees(drag.from.yaw + (event.clientX - drag.x) * DEGREES_PER_PIXEL)),
+      tilt: Math.round(Math.max(-90, Math.min(90, drag.from.tilt - (event.clientY - drag.y) * DEGREES_PER_PIXEL))),
+    })
+  }
+
+  function endRotateDrag(event: PointerEvent<HTMLDivElement>) {
+    if (rotateDrag.current?.pointerId !== event.pointerId) return
+    rotateDrag.current = null
+    delete event.currentTarget.dataset.rotating
   }
 
   function updateCamera() {
@@ -140,6 +189,8 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
 
     const view = camera.current
     if (!view.initialized) {
+      // Configure the layout before the first stars arrive; later data reuses it.
+      api.d3Force('link')?.distance((link: Connection) => linkDistance(link.similarity))
       // The graph automatically changes its default zoom when the node count changes.
       api.zoom(0.9)
       view.initialized = true
@@ -171,7 +222,8 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
     camera.current.interacted = true
   }
 
-  function moveBackdrop({ x, y, k }: { x: number; y: number; k: number }) {
+  function followCamera({ x, y, k }: { x: number; y: number; k: number }) {
+    setZoom(Math.round(k * 100) / 100)
     const sky = mapElement.current?.parentElement
     if (!sky || reducedMotion) return
     const shiftX = -24 * Math.tanh(x * k / 300)
@@ -230,9 +282,14 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
   function linkColor({ similarity, enteredAt, sourceId, targetId }: Connection) {
     const progress = reducedMotion || enteredAt === undefined ? 1 : Math.min(1, (performance.now() - enteredAt) / LINK_FADE_MS)
     const active = inspectedId
-    if (active === sourceId || active === targetId) return `rgba(${GREEN}, ${0.88 * progress})`
-    const strength = active ? 0.18 : 0.26 + 0.34 * Math.max(0, Math.min(1, similarity))
-    return `rgba(164, 199, 216, ${(strength * progress * (2 - progress)).toFixed(2)})`
+    const strength = linkStrength(similarity)
+    if (active === sourceId || active === targetId) return `rgba(${GREEN}, ${((0.5 + 0.45 * strength) * progress).toFixed(2)})`
+    const opacity = active ? 0.07 + 0.15 * strength : 0.14 + 0.58 * strength
+    return `rgba(164, 199, 216, ${(opacity * progress * (2 - progress)).toFixed(2)})`
+  }
+
+  function linkWidth({ similarity }: Connection) {
+    return 0.5 + 1.9 * linkStrength(similarity)
   }
 
   return (
@@ -256,7 +313,17 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
 
       <section className="orbit-wall__map" aria-label="Builder map">
         <GalaxyBackdrop width={size.width} height={size.height} />
-        <div className="orbit-wall__canvas" ref={mapElement} onPointerDownCapture={markInteraction} onWheelCapture={markInteraction}>
+        <div
+          className="orbit-wall__canvas"
+          ref={mapElement}
+          onPointerDownCapture={startRotateDrag}
+          onPointerMove={rotateWithPointer}
+          onPointerUp={endRotateDrag}
+          onPointerCancel={endRotateDrag}
+          // Shift-click would otherwise extend a text selection across the page.
+          onMouseDown={(event) => event.shiftKey && event.preventDefault()}
+          onWheelCapture={markInteraction}
+        >
           {size.width > 0 && size.height > 0 && (
             <ForceGraph2D<Star, Connection>
               ref={forceGraph}
@@ -275,16 +342,16 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
               onBackgroundClick={() => setSelectedId(null)}
               showPointerCursor={(object) => !!object}
               linkColor={linkColor}
-              linkWidth={1.1}
+              linkWidth={linkWidth}
               enableNodeDrag={false}
-              enablePanInteraction
+              enablePanInteraction={(event) => !event.shiftKey}
               enableZoomInteraction
-              minZoom={0.1}
-              maxZoom={4}
+              minZoom={MIN_ZOOM}
+              maxZoom={MAX_ZOOM}
               warmupTicks={80}
               cooldownTicks={0}
               onEngineStop={pinLayout}
-              onZoom={moveBackdrop}
+              onZoom={followCamera}
               onRenderFramePost={updateCamera}
               autoPauseRedraw={cameraReady && !animating}
             />
@@ -292,19 +359,35 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
         </div>
 
         <div className="orbit-wall__controls">
-          <label className="orbit-wall__rotate">
-            <span>Rotate galaxy</span>
-            <input type="range" min="-180" max="180" step="1" value={rotation}
-              aria-valuetext={rotation + ' degrees'}
-              onChange={(event) => rotateTo(event.currentTarget.valueAsNumber)} />
-            <output>{rotation}°</output>
-          </label>
+          <div className="orbit-wall__view" role="group" aria-label="Galaxy view">
+            <label>
+              <span>Rotate</span>
+              <input type="range" min="-180" max="180" step="1" value={view.yaw}
+                aria-valuetext={view.yaw + ' degrees'}
+                onChange={(event) => rotateTo({ ...view, yaw: event.currentTarget.valueAsNumber })} />
+              <output>{view.yaw}°</output>
+            </label>
+            <label>
+              <span>Tilt</span>
+              <input type="range" min="-90" max="90" step="1" value={view.tilt}
+                aria-valuetext={view.tilt + ' degrees'}
+                onChange={(event) => rotateTo({ ...view, tilt: event.currentTarget.valueAsNumber })} />
+              <output>{view.tilt}°</output>
+            </label>
+            <label>
+              <span>Zoom</span>
+              <input type="range" min={ZOOM_RANGE.min} max={ZOOM_RANGE.max} step="0.01" value={Math.log2(zoom)}
+                aria-valuetext={Math.round(zoom * 100) + ' percent'}
+                onChange={(event) => zoomTo(2 ** event.currentTarget.valueAsNumber)} />
+              <output>{Math.round(zoom * 100)}%</output>
+            </label>
+          </div>
           <button
             className="orbit-wall__fit"
             type="button"
             disabled={!graphData.nodes.length}
             onClick={() => {
-              rotateTo(0)
+              rotateTo({ yaw: 0, tilt: DEFAULT_VIEW.tilt })
               fitMap(reducedMotion ? 0 : 420)
             }}
           >
@@ -326,7 +409,7 @@ export function WallPage({ supabase, joinUrl }: WallPageProps) {
             </article>
           )}
           <p className="orbit-wall__help">
-            {offline && graph ? 'Reconnecting to the map…' : 'Drag to pan · Scroll or pinch to zoom · Select a star for details'}
+            {offline && graph ? 'Reconnecting to the map…' : 'Drag to pan · Shift-drag to rotate · Scroll or pinch to zoom · Select a star for details'}
           </p>
         </div>
       </section>

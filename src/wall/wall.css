@@ -182,21 +182,25 @@
   cursor: grabbing;
 }
 
+.orbit-wall__canvas[data-rotating] canvas {
+  cursor: move;
+}
+
 .orbit-wall__controls {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.6rem;
   position: absolute;
   top: 0.875rem;
   right: 0.875rem;
 }
 
-.orbit-wall__rotate {
-  display: flex;
+.orbit-wall__view {
+  display: grid;
+  grid-template-columns: auto clamp(4.5rem, 9vw, 8rem) 4.5ch;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.15rem 0.6rem;
   padding: 0.4rem 0.75rem;
-  min-height: 2.5rem;
   color: #dce7ee;
   background: #121b24ee;
   border: 1px solid var(--orbit-wall-border);
@@ -204,14 +208,20 @@
   font-size: 0.8rem;
 }
 
-.orbit-wall__rotate input {
-  width: clamp(3.5rem, 8vw, 8rem);
+.orbit-wall__view label {
+  display: contents;
+}
+
+.orbit-wall__view input {
+  width: 100%;
+  min-height: 1.5rem;
+  margin: 0;
   accent-color: var(--orbit-wall-accent);
   cursor: pointer;
 }
 
-.orbit-wall__rotate output {
-  min-width: 3ch;
+.orbit-wall__view output {
+  text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--orbit-wall-muted);
 }

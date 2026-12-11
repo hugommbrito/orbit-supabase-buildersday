@@ -43,6 +43,21 @@ export const EMPTY_GRAPH: GraphData<Star, Connection> = { nodes: [], links: [] }
 export const STAR_PULSE_MS = 1450
 export const LINK_FADE_MS = 850
 
+// wall_snapshot() only returns links at or above 0.48. Links scale from faint at
+// that floor to full strength for near-identical projects.
+const MIN_LINK_SIMILARITY = 0.48
+const FULL_LINK_SIMILARITY = 0.8
+
+export function linkStrength(similarity: number) {
+  return Math.max(0, Math.min(1, (similarity - MIN_LINK_SIMILARITY) / (FULL_LINK_SIMILARITY - MIN_LINK_SIMILARITY)))
+}
+
+// Strong pairs settle close together, so a constellation's tightest projects
+// form visible clusters inside it. The force layout's default is 30.
+export function linkDistance(similarity: number) {
+  return 46 - 30 * linkStrength(similarity)
+}
+
 // A visual depth independent of project similarity and snapshot ordering.
 function starDepth(id: string) {
   let hash = 2166136261

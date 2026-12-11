@@ -1,3 +1,5 @@
+import { draftProject, publicProjectUrl } from "./project-draft.ts";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -70,6 +72,44 @@ Deno.serve(async (request) => {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return json({ error: "Send a JSON object." }, 400);
     }
+
+    const openAiKey = Deno.env.get("OPENAI_API_KEY");
+    const serviceKey = defaultKey("SUPABASE_SECRET_KEYS") ??
+      Deno.env.get("SUPABASE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!openAiKey || !serviceKey) {
+      console.error("Orbit is missing its OpenAI or Supabase server key.");
+      return json({ error: "Orbit is unavailable." }, 500);
+    }
+
+    const headers = new Headers({ apikey: serviceKey, "Content-Type": "application/json" });
+    if (!serviceKey.startsWith("sb_secret_")) {
+      headers.set("Authorization", `Bearer ${serviceKey}`);
+    }
+
+    if (body.action === "draft_from_link") {
+      const url = publicProjectUrl(body.url);
+      if (!url) return json({ error: "Enter a public HTTPS GitHub or application link." }, 400);
+
+      const quota = await fetch(`${supabaseUrl}/rest/v1/rpc/orbit_claim_draft`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ p_user_id: user.id }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!quota.ok) {
+        console.error("Orbit could not check its draft quota.", quota.status);
+        return json({ error: "Drafting is temporarily unavailable. You can still write your description." }, 502);
+      }
+      if (await quota.json() !== true) {
+        return json({ error: "You’ve reached the draft limit. Try again in a few minutes or write your description." }, 429);
+      }
+
+      const draft = await draftProject(openAiKey, url);
+      return draft
+        ? json(draft)
+        : json({ error: "We couldn’t read enough about the project. Try its public GitHub repository or write a description." }, 422);
+    }
+
     const name = cleanText(body.name);
     if (!name || [...name].length > 30) {
       return json({ error: "Name must be 1–30 characters." }, 400);
@@ -81,14 +121,6 @@ Deno.serve(async (request) => {
     const contact = cleanText(body.contact);
     if ((body.contact !== undefined && contact === undefined) || typeof body.shareContact !== "boolean") {
       return json({ error: "Provide a boolean shareContact and, optionally, a contact string." }, 400);
-    }
-
-    const openAiKey = Deno.env.get("OPENAI_API_KEY");
-    const serviceKey = defaultKey("SUPABASE_SECRET_KEYS") ??
-      Deno.env.get("SUPABASE_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!openAiKey || !serviceKey) {
-      console.error("Orbit is missing its OpenAI or Supabase server key.");
-      return json({ error: "Orbit is unavailable." }, 500);
     }
 
     const embeddings = await fetch("https://api.openai.com/v1/embeddings", {
@@ -109,10 +141,6 @@ Deno.serve(async (request) => {
       return json({ error: "Could not generate a project embedding." }, 502);
     }
 
-    const headers = new Headers({ apikey: serviceKey, "Content-Type": "application/json" });
-    if (!serviceKey.startsWith("sb_secret_")) {
-      headers.set("Authorization", `Bearer ${serviceKey}`);
-    }
     const submission = await fetch(`${supabaseUrl}/rest/v1/rpc/orbit_submit`, {
       method: "POST",
       headers,
